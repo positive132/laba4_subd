@@ -3,55 +3,55 @@ GO
 USE laba4;
 GO
 
-CREATE TABLE faculty (
-    id INT PRIMARY KEY IDENTITY(1,1),
-    faculty_name NVARCHAR(50) NOT NULL
+CREATE TABLE Departments (
+    DeptID INT PRIMARY KEY IDENTITY(1,1),
+    DeptName NVARCHAR(50) NOT NULL
 );
 
-CREATE TABLE form (
-    id INT PRIMARY KEY IDENTITY(1,1),
-    form_name NVARCHAR(50) NOT NULL
+CREATE TABLE EduForms (
+    FormID INT PRIMARY KEY IDENTITY(1,1),
+    FormName NVARCHAR(50) NOT NULL
 );
 
-CREATE TABLE hours (
-    id INT PRIMARY KEY IDENTITY(1,1),
-    course INT NOT NULL,
-    faculty_id INT NOT NULL,
-    form_id INT NOT NULL,
-    all_h INT,
-    inclass_h INT,
-    CONSTRAINT FK_hours_faculty FOREIGN KEY (faculty_id) REFERENCES faculty(id),
-    CONSTRAINT FK_hours_form FOREIGN KEY (form_id) REFERENCES form(id)
+CREATE TABLE AcademicPlans (
+    PlanID INT PRIMARY KEY IDENTITY(1,1),
+    StudyYear INT NOT NULL,
+    DeptID INT NOT NULL,
+    FormID INT NOT NULL,
+    TotalHours INT,
+    ClassroomHours INT,
+    CONSTRAINT FK_Plans_Departments FOREIGN KEY (DeptID) REFERENCES Departments(DeptID),
+    CONSTRAINT FK_Plans_EduForms FOREIGN KEY (FormID) REFERENCES EduForms(FormID)
 );
 
-CREATE TABLE stud (
-    id INT PRIMARY KEY IDENTITY(1,1),
-    last_name NVARCHAR(25) NOT NULL,
-    f_name NVARCHAR(25) NOT NULL,
-    s_name NVARCHAR(25),
-    br_date DATE,
-    in_date DATE,
-    exm FLOAT
+CREATE TABLE Enrollees (
+    EnrolleeID INT PRIMARY KEY IDENTITY(1,1),
+    Surname NVARCHAR(25) NOT NULL,
+    FirstName NVARCHAR(25) NOT NULL,
+    Patronymic NVARCHAR(25),
+    BirthDate DATE,
+    AdmissionDate DATE,
+    ScoreValue FLOAT
 );
 
-CREATE TABLE process (
-    stud_id INT NOT NULL,
-    hours_id INT NOT NULL,
-    CONSTRAINT PK_process PRIMARY KEY (stud_id, hours_id),
-    CONSTRAINT FK_process_stud FOREIGN KEY (stud_id) REFERENCES stud(id),
-    CONSTRAINT FK_process_hours FOREIGN KEY (hours_id) REFERENCES hours(id)
+CREATE TABLE Enrollments (
+    EnrolleeID INT NOT NULL,
+    PlanID INT NOT NULL,
+    CONSTRAINT PK_Enrollments PRIMARY KEY (EnrolleeID, PlanID),
+    CONSTRAINT FK_Enrollments_Enrollees FOREIGN KEY (EnrolleeID) REFERENCES Enrollees(EnrolleeID),
+    CONSTRAINT FK_Enrollments_Plans FOREIGN KEY (PlanID) REFERENCES AcademicPlans(PlanID)
 );
 
-INSERT INTO faculty (faculty_name) VALUES
+INSERT INTO Departments (DeptName) VALUES
 ('ФПМ'),
 ('ФПК'),
 ('ФИТ');
 
-INSERT INTO form (form_name) VALUES
+INSERT INTO EduForms (FormName) VALUES
 ('Очная'),
 ('Заочная');
 
-INSERT INTO hours (course, faculty_id, form_id, all_h, inclass_h) VALUES
+INSERT INTO AcademicPlans (StudyYear, DeptID, FormID, TotalHours, ClassroomHours) VALUES
 (1, 1, 1, 310, 190),
 (1, 1, 2, 270, 140),
 (2, 2, 1, 340, 210),
@@ -63,7 +63,7 @@ INSERT INTO hours (course, faculty_id, form_id, all_h, inclass_h) VALUES
 (2, 3, 2, 280, 145),
 (2, 1, 2, 250, 120);
 
-INSERT INTO stud (last_name, f_name, s_name, br_date, in_date, exm) VALUES
+INSERT INTO Enrollees (Surname, FirstName, Patronymic, BirthDate, AdmissionDate, ScoreValue) VALUES
 ('Петров', 'Олег', NULL, '2001-03-17', '2019-09-01', 8.2),
 ('Андреев', 'Кирилл', 'В', '2001-06-05', '2018-09-01', 6.4),
 ('Василенко', 'Алина', NULL, '2000-05-28', '2020-09-01', 9.1),
@@ -74,7 +74,8 @@ INSERT INTO stud (last_name, f_name, s_name, br_date, in_date, exm) VALUES
 ('Козлова', 'Ирина', 'М', '1997-01-15', '2017-09-01', 7.6),
 ('Максимов', 'Никита', NULL, '2001-11-02', '2019-09-01', 9.5),
 ('Иванов', 'Максим', 'Н', '2000-06-18', '2018-09-01', 6.1);
-INSERT INTO process (stud_id, hours_id) VALUES
+
+INSERT INTO Enrollments (EnrolleeID, PlanID) VALUES
 (1, 1),
 (2, 2),
 (3, 3),
@@ -87,72 +88,89 @@ INSERT INTO process (stud_id, hours_id) VALUES
 (10, 10);
 GO
 
-CREATE PROCEDURE count_stud_fac_form
-    @faculty_name NVARCHAR(50),
-    @form_name NVARCHAR(50)
+CREATE PROCEDURE GetStudentsCountByFilters
+    @TargetDept NVARCHAR(50),
+    @TargetForm NVARCHAR(50)
 AS
 BEGIN
-    SELECT COUNT(stud.id) AS student_count FROM stud
-    JOIN process ON stud.id = process.stud_id
-    JOIN hours ON process.hours_id = hours.id
-    JOIN faculty ON hours.faculty_id = faculty.id
-    JOIN form ON hours.form_id = form.id WHERE faculty.faculty_name = @faculty_name AND form.form_name = @form_name;
-END
+    SELECT COUNT(e.EnrolleeID) AS ResultCount 
+    FROM Enrollees e
+    JOIN Enrollments en ON e.EnrolleeID = en.EnrolleeID
+    JOIN AcademicPlans p ON en.PlanID = p.PlanID
+    JOIN Departments d ON p.DeptID = d.DeptID
+    JOIN EduForms f ON p.FormID = f.FormID 
+    WHERE d.DeptName = @TargetDept 
+      AND f.FormName = @TargetForm;
+END;
 GO
 
-CREATE PROCEDURE count_subjects
-    @cnt_fpk INT OUTPUT,
-    @cnt_fpm INT OUTPUT,
-    @cnt_total INT OUTPUT,
-    @cnt_same INT OUTPUT
+CREATE PROCEDURE CalculatePlanMetrics
+    @OutFpkCount INT OUTPUT,
+    @OutFpmCount INT OUTPUT,
+    @OutTotalCount INT OUTPUT,
+    @OutDuplicateCount INT OUTPUT
 AS
 BEGIN
-    SELECT @cnt_fpk = COUNT(*) FROM hours
-    JOIN faculty ON hours.faculty_id = faculty.id WHERE faculty.faculty_name = 'ФПК';
+    SELECT @OutFpkCount = COUNT(*) 
+    FROM AcademicPlans p
+    JOIN Departments d ON p.DeptID = d.DeptID 
+    WHERE d.DeptName = 'ФПК';
 
-    SELECT @cnt_fpm = COUNT(*) FROM hours
-    JOIN faculty ON hours.faculty_id = faculty.id WHERE faculty.faculty_name = 'ФПМ';
+    SELECT @OutFpmCount = COUNT(*) 
+    FROM AcademicPlans p
+    JOIN Departments d ON p.DeptID = d.DeptID 
+    WHERE d.DeptName = 'ФПМ';
 
-    SELECT @cnt_total = COUNT(*) FROM hours;
+    SELECT @OutTotalCount = COUNT(*) 
+    FROM AcademicPlans;
 
-    SELECT @cnt_same = (SELECT COUNT(*) FROM (SELECT course FROM hours GROUP BY course HAVING COUNT(*) > 1) AS ssss);
+    SELECT @OutDuplicateCount = COUNT(*) 
+    FROM (
+        SELECT StudyYear 
+        FROM AcademicPlans 
+        GROUP BY StudyYear 
+        HAVING COUNT(*) > 1
+    ) AS DuplicateGroups;
 
-    PRINT 'ФПК: ' + CAST(@cnt_fpk AS NVARCHAR);
-    PRINT 'ФПМ: ' + CAST(@cnt_fpm AS NVARCHAR);
-    PRINT 'Всего: ' + CAST(@cnt_total AS NVARCHAR);
-    PRINT 'Одинаковых: ' + CAST(@cnt_same AS NVARCHAR);
-END
+    PRINT 'ФПК: ' + CAST(@OutFpkCount AS NVARCHAR(10));
+    PRINT 'ФПМ: ' + CAST(@OutFpmCount AS NVARCHAR(10));
+    PRINT 'Всего: ' + CAST(@OutTotalCount AS NVARCHAR(10));
+    PRINT 'Одинаковых: ' + CAST(@OutDuplicateCount AS NVARCHAR(10));
+END;
 GO
 
-CREATE PROCEDURE add_student_to_faculty
-    @last NVARCHAR(25),
-    @first NVARCHAR(25),
-    @sname NVARCHAR(25) = NULL,
-    @br DATE,
-    @in_d DATE,
-    @faculty_name NVARCHAR(50),
-    @form_name NVARCHAR(50)
+CREATE PROCEDURE InsertNewEnrollee
+    @TxtLastName NVARCHAR(25),
+    @TxtFirstName NVARCHAR(25),
+    @TxtPatronymic NVARCHAR(25) = NULL,
+    @DtBirth DATE,
+    @DtAdmission DATE,
+    @ParamDept NVARCHAR(50),
+    @ParamForm NVARCHAR(50)
 AS
 BEGIN
-    DECLARE @hours_id INT;
+    DECLARE @FoundPlanID INT;
 
-    SELECT @hours_id = hours.id FROM hours
-    JOIN faculty ON hours.faculty_id = faculty.id
-    JOIN form ON hours.form_id = form.id WHERE faculty.faculty_name = @faculty_name AND form.form_name = @form_name AND hours.course = 1;
-INSERT INTO stud (last_name, f_name, s_name, br_date, in_date, exm) VALUES (@last, @first, @sname, @br, @in_d, 0);
+    SELECT @FoundPlanID = p.PlanID 
+    FROM AcademicPlans p
+    JOIN Departments d ON p.DeptID = d.DeptID
+    JOIN EduForms f ON p.FormID = f.FormID 
+    WHERE d.DeptName = @ParamDept 
+      AND f.FormName = @ParamForm 
+      AND p.StudyYear = 1;
 
-    DECLARE @new_id INT;
-    SELECT @new_id = MAX(id) FROM stud;
-
-    INSERT INTO process (stud_id, hours_id) VALUES (@new_id, @hours_id);
-
+    INSERT INTO Enrollees (Surname, FirstName, Patronymic, BirthDate, AdmissionDate, ScoreValue) 
+    VALUES (@TxtLastName, @TxtFirstName, @TxtPatronymic, @DtBirth, @DtAdmission, 0);
+    DECLARE @CreatedStudentID INT = SCOPE_IDENTITY();
+    INSERT INTO Enrollments (EnrolleeID, PlanID) 
+    VALUES (@CreatedStudentID, @FoundPlanID);
     PRINT N'Студент добавлен';
-END
+END;
 GO
 
-EXEC count_stud_fac_form 'ФПМ', 'Очная';
+EXEC GetStudentsCountByFilters 'ФПМ', 'Очная';
 
-DECLARE @a INT, @b INT, @c INT, @d INT;
-EXEC count_subjects @a OUTPUT, @b OUTPUT, @c OUTPUT, @d OUTPUT;
+DECLARE @ValA INT, @ValB INT, @ValC INT, @ValD INT;
+EXEC CalculatePlanMetrics @ValA OUTPUT, @ValB OUTPUT, @ValC OUTPUT, @ValD OUTPUT;
 
-EXEC add_student_to_faculty 'Николаев', 'Владимир', 'П', '2003-04-12', '2021-09-01', 'ФПМ', 'Очная';
+EXEC InsertNewEnrollee 'Николаев', 'Владимир', 'П', '2003-04-12', '2021-09-01', 'ФПМ', 'Очная';
